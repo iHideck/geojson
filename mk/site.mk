@@ -20,7 +20,7 @@ capture-site: # OGP と静止画（site/public/og.jpg）を、ビルドしたビ
 	npm run capture --prefix site
 
 # 見た目の元の画面は、CI と同じ Playwright のイメージの中で撮る（フォントや描画が環境で変わらないように）
-PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 
 .PHONY: test-site
 test-site: # ビューアをブラウザで確かめる（PMTiles の表示・操作・見た目）。make build の後に動かす
