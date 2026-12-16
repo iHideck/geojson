@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # データを作る道具をまとめたイメージ。make build はこの中で動く
 
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 # tippecanoe は配布用のバイナリが無いので、実行するイメージと同じ OS でビルドする
-FROM ghcr.io/osgeo/gdal:ubuntu-full-3.13.3@sha256:2dd0f81ef927ff4c3d4dbe4f73c029dc86d4073974c0564f8e196f6e1412e2e0 AS tippecanoe
+FROM ghcr.io/osgeo/gdal:ubuntu-full-3.13.4@sha256:6bd883215351afb34f7169ff6b322f87459f751e38740c7060164f1cbcb4db93 AS tippecanoe
 ARG TIPPECANOE_VERSION=2.79.0
 RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential ca-certificates curl libsqlite3-dev zlib1g-dev \
@@ -15,7 +15,7 @@ RUN curl -fsSL -o /tmp/tippecanoe.tar.gz "https://github.com/felt/tippecanoe/arc
   && make -C "/tmp/tippecanoe-${TIPPECANOE_VERSION}" -j"$(nproc)" \
   && make -C "/tmp/tippecanoe-${TIPPECANOE_VERSION}" install PREFIX=/opt/tippecanoe
 
-FROM ghcr.io/osgeo/gdal:ubuntu-full-3.13.3@sha256:2dd0f81ef927ff4c3d4dbe4f73c029dc86d4073974c0564f8e196f6e1412e2e0
+FROM ghcr.io/osgeo/gdal:ubuntu-full-3.13.4@sha256:6bd883215351afb34f7169ff6b322f87459f751e38740c7060164f1cbcb4db93
 ARG NODE_VERSION=24.22.2
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git make xz-utils \
