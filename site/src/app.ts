@@ -18,6 +18,9 @@ const BASE = new URL(import.meta.env.BASE_URL, location.href);
 const $ = <T extends Element = HTMLElement>(selector: string): T => document.querySelector(selector) as T;
 const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// 日本語などの変換に使われているキー。Safari は確定の Enter を、compositionend の後に、isComposing が false・keyCode が 229 で送る
+const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
+
 function webglAvailable(): boolean {
   try {
     const canvas = document.createElement("canvas");
@@ -77,6 +80,7 @@ function attachSearch(catalog: Catalog, t: () => Strings, lang: () => Lang, pick
     });
   });
   input.addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!hits.length) return;
@@ -262,7 +266,7 @@ export async function start(defaultLang: Lang): Promise<void> {
     if (e.originalEvent && (intro || introPlanned)) endIntro(false);
   });
   addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (composing(e) || e.key !== "Escape") return;
     if (intro || introPlanned) endIntro(true);
     else if (state.selected && !$<HTMLDialogElement>("#dialog").open) set({ selected: null });
   });
