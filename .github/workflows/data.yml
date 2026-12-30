@@ -109,7 +109,7 @@ jobs:
     container:
       # Playwright が止めた vite preview を回収させる。回収されないと、Lighthouse の vite preview が、残ったプロセスを見て起動しない
       options: --init
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
     env:
       CI: "1"
       HOME: /root
