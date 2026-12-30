@@ -1,10 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // 演出を省いて開く位置（共有の URL と同じ形）
 const JAPAN = "#map=4.85/36.4/138.2";
 
 type MapHandle = {
   loaded(): boolean;
+  isMoving(): boolean;
   getZoom(): number;
   jumpTo(options: { center: [number, number]; zoom: number }): void;
   querySourceFeatures(source: string, options: { sourceLayer: string }): { id?: number; properties: Record<string, unknown> }[];
@@ -21,6 +22,40 @@ declare global {
 
 async function ready(page: Page): Promise<void> {
   await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
+}
+
+/** 検索欄を返す。スマートフォンの幅では、メニューを開いて出す。 */
+async function openSearch(page: Page): Promise<Locator> {
+  const search = page.locator("#search");
+  if (!(await search.isVisible())) await page.locator(".menu-button").click();
+  return search;
+}
+
+/** 日本語の変換を CDP でまねる。変換中のキーは、isComposing が true・keyCode が 229 の keydown になる。 */
+async function startIme(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  return {
+    compose: (text: string) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }),
+    commit: (text: string) => cdp.send("Input.insertText", { text }),
+    key: async (key: "Enter" | "ArrowDown" | "ArrowUp" | "Escape") => {
+      const listener = await page.evaluateHandle(() => ({
+        event: new Promise<{ key: string; isComposing: boolean; keyCode: number }>((resolve) => {
+          addEventListener("keydown", (e) => resolve({ key: e.key, isComposing: e.isComposing, keyCode: e.keyCode }), { capture: true, once: true });
+        }),
+      }));
+      await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code: key, windowsVirtualKeyCode: 229 });
+      expect(await listener.evaluate(({ event }) => event)).toEqual({ key, isComposing: true, keyCode: 229 });
+    },
+  };
+}
+
+/** 検索の途中のまま（候補の一覧が開き、検索欄にフォーカスがあり、地図も詳細カードも変わらない）か確かめる。 */
+async function expectSearching(page: Page): Promise<void> {
+  const now = await page.evaluate(() => ({ moving: window.__map.isMoving(), selected: window.__state().selected }));
+  expect(now).toEqual({ moving: false, selected: null });
+  await expect(page.locator("#search-results")).toBeVisible();
+  await expect(page.locator("#search")).toBeFocused();
+  await expect(page.locator("#card")).toBeHidden();
 }
 
 test("PMTiles を Range 要求で読み、国境と島を描く", async ({ page }) => {
@@ -83,6 +118,80 @@ test("検索で島を選ぶと、その島へ移って詳細を出す", async ({
   await expect(page.locator("#search-results li").first()).toContainText("佐渡島");
   await search.press("Enter");
   await expect(page.locator("#card-name")).toHaveText("佐渡島");
+});
+
+test("変換を確定する Enter では候補を選ばず、確定した後の Enter で選ぶ", async ({ page }) => {
+  await page.goto(JAPAN);
+  await ready(page);
+  const search = await openSearch(page);
+  const ime = await startIme(page);
+  await search.focus();
+  await ime.compose("ふらんす");
+  await ime.compose("フランス");
+  // 変換中も、打った文字で候補を絞り込む
+  await expect(page.locator("#search-results li").nth(1)).toContainText("フランス");
+  await ime.key("Enter");
+  await expectSearching(page);
+  await ime.commit("フランス");
+  await expectSearching(page);
+  const second = page.locator("#search-results li").nth(1);
+  await search.press("ArrowDown");
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  const name = await second.evaluate((item) => item.firstChild?.textContent ?? "");
+  await search.press("Enter");
+  await expect(page.locator("#card-name")).toHaveText(name);
+  await expect(page.locator("#search-results")).toBeHidden();
+});
+
+test("Safari が変換の確定の後に送る Enter（isComposing が false・keyCode が 229）では、候補を選ばない", async ({ page }) => {
+  await page.goto(JAPAN);
+  await ready(page);
+  const search = await openSearch(page);
+  await search.fill("フランス");
+  await expect(page.locator("#search-results li").first()).toContainText("フランス");
+  const sent = await search.evaluate((input) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 229, bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    return { isComposing: event.isComposing, keyCode: event.keyCode };
+  });
+  expect(sent).toEqual({ isComposing: false, keyCode: 229 });
+  await expectSearching(page);
+});
+
+test("変換中の矢印では、検索の候補の選択が動かない", async ({ page }) => {
+  await page.goto(JAPAN);
+  await ready(page);
+  const search = await openSearch(page);
+  const ime = await startIme(page);
+  await search.focus();
+  await ime.compose("フランス");
+  const items = page.locator("#search-results li");
+  await expect(items.nth(1)).toContainText("フランス");
+  await ime.key("ArrowDown");
+  await expect(items.first()).toHaveAttribute("aria-selected", "true");
+  await ime.key("ArrowUp");
+  await expect(items.first()).toHaveAttribute("aria-selected", "true");
+});
+
+test("変換中の Escape では詳細カードを閉じず、変換していないときの Escape で閉じる", async ({ page }) => {
+  await page.goto(JAPAN);
+  await ready(page);
+  await (await openSearch(page)).fill("さど");
+  await expect(page.locator("#search-results li").first()).toContainText("佐渡島");
+  await page.locator("#search").press("Enter");
+  await expect(page.locator("#card-name")).toHaveText("佐渡島");
+  const search = await openSearch(page);
+  const ime = await startIme(page);
+  await search.fill("");
+  await ime.compose("フランス");
+  await expect(page.locator("#search-results li").first()).toContainText("フランス");
+  // CDP の Escape は、本物の IME と違って検索欄を空にするので、欄の中身は見ない
+  await ime.key("Escape");
+  expect(await page.evaluate(() => window.__state().selected)).not.toBeNull();
+  await expect(page.locator("#card")).toBeVisible();
+  await ime.commit("");
+  await search.press("Escape");
+  await expect(page.locator("#card")).toBeHidden();
 });
 
 test("演出は Esc で飛ばせ、すべてのレイヤーを見せる", async ({ page }) => {
